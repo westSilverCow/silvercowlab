@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Script from "next/script";
 import "./globals.css";
 
-const GTM_ID = "GTM-P39C7979";
+const GA_MEASUREMENT_ID = "G-DL2LJYNQQ7";
 
 const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL || "https://silvercowlab.com";
@@ -40,13 +40,14 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="ko" className="h-full antialiased">
       <body className="min-h-full bg-slate-50 text-slate-900 flex flex-col font-sans">
         <Script
-          src={`https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`}
+          src={`https://www.googletagmanager.com/gtag/js?id=${GA_MEASUREMENT_ID}`}
           strategy="afterInteractive"
         />
         <Script id="google-tag-init" strategy="afterInteractive">
           {`window.dataLayer = window.dataLayer || [];
 function gtag(){dataLayer.push(arguments);}
-gtag('js', new Date());`}
+gtag('js', new Date());
+gtag('config', '${GA_MEASUREMENT_ID}');`}
         </Script>
         {children}
       </body>
