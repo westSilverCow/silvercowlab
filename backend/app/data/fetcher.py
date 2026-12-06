@@ -147,8 +147,10 @@ def fetch_daily_ohlcv(
 
     if entry is not None:
         updated_at, cached_records = entry
+        start_ts = pd.Timestamp(start_date)
         if time.time() - updated_at <= OHLCV_CACHE_TTL_SEC:
-            return _records_to_df(cached_records), True
+            df_cached = _records_to_df(cached_records)
+            return df_cached.loc[df_cached.index >= start_ts], True
 
         # Incremental update: fetch only last ~5 days from last cached date
         try:
@@ -161,15 +163,18 @@ def fetch_daily_ohlcv(
                 merged = _merge_incremental_records(cached_records, tail_records)
                 if merged is not None:
                     set_cached_ohlcv(ticker, start_date, merged)
-                    return _records_to_df(merged), False
+                    df_merged = _records_to_df(merged)
+                    return df_merged.loc[df_merged.index >= start_ts], False
             else:
                 # Re-touch timestamp so empty off-hour queries don't keep refetching
                 set_cached_ohlcv(ticker, start_date, cached_records)
-                return _records_to_df(cached_records), True
+                df_cached = _records_to_df(cached_records)
+                return df_cached.loc[df_cached.index >= start_ts], True
         except Exception:
             # Fall back to cached data on transient incremental failure if split didn't force refetch
             if cached_records:
-                return _records_to_df(cached_records), True
+                df_cached = _records_to_df(cached_records)
+                return df_cached.loc[df_cached.index >= start_ts], True
 
     raw = fdr.DataReader(ticker, start_date)
     if raw is None or raw.empty:

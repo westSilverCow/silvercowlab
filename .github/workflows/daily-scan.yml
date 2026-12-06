@@ -21,7 +21,7 @@ permissions:
 jobs:
   build-and-publish-static-data:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
 
     steps:
       - name: Checkout repository
@@ -51,13 +51,15 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/backend
         run: |
+          T0=$(date +%s)
           DETAIL_CNT="${{ github.event.inputs.detail_count || '0' }}"
           FUND_LIMIT="${{ github.event.inputs.fund_daily_limit || '350' }}"
           python backend/scripts/build_static_data.py \
             --force-scan \
             --detail-count "$DETAIL_CNT" \
             --fund-daily-limit "$FUND_LIMIT" \
-            --max-workers 6
+            --max-workers 8
+          echo "[TIMING] Python scan & static export took $(( $(date +%s) - T0 ))s"
 
       - name: Save exported full-market stocks JSON cache
         uses: actions/cache/save@v4
@@ -78,8 +80,10 @@ jobs:
         env:
           NEXT_PUBLIC_STATIC_MODE: "true"
         run: |
+          T0=$(date +%s)
           npm ci
           npm run build
+          echo "[TIMING] Frontend npm ci + next build took $(( $(date +%s) - T0 ))s"
 
       - name: Deploy full static site (2,700+ stocks) to Cloudflare Workers
         env:
@@ -90,10 +94,12 @@ jobs:
             echo "[INFO] CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret is not set; skipping Wrangler deploy."
             exit 0
           fi
+          T0=$(date +%s)
           npx --yes wrangler@4 deploy \
             --assets=frontend/out \
             --name=silvercowlab \
             --compatibility-date=2025-01-01
+          echo "[TIMING] Wrangler deploy took $(( $(date +%s) - T0 ))s"
 
       - name: Commit lightweight summary & ranking metadata to GitHub
         run: |

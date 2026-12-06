@@ -160,6 +160,29 @@ def get_cached_ohlcv_entry(
             (ticker, start_date),
         ).fetchone()
         if not row:
+            # Reuse an earlier/nearby cached range (e.g., 10Y cache for 2Y scan or previous day's run)
+            fallback = conn.execute(
+                """
+                SELECT start_date, updated_at, payload
+                FROM ohlcv_cache
+                WHERE ticker = ?
+                ORDER BY start_date ASC
+                LIMIT 1
+                """,
+                (ticker,),
+            ).fetchone()
+            if fallback:
+                fb_start, fb_updated, fb_payload = fallback
+                try:
+                    days_newer = (
+                        datetime.strptime(fb_start, "%Y-%m-%d").date()
+                        - datetime.strptime(start_date, "%Y-%m-%d").date()
+                    ).days
+                except ValueError:
+                    days_newer = 9999
+                if days_newer <= 45:
+                    row = (fb_updated, fb_payload)
+        if not row:
             return None
         updated_at, payload = row
         records = json.loads(payload)

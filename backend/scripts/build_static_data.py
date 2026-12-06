@@ -113,6 +113,7 @@ def _export_one_stock(
             timeframe="D",
             style="overall",
             market_df=mkt_df,
+            max_eval_points=55,
         )
 
         # Keep ~3.6 years (900 trading days) of OHLCV and compact 180-bar numeric overlays
@@ -192,21 +193,48 @@ def build_static_bundle(
     kosdaq_cache = get_market_cache_for_exchange("KOSDAQ")
 
     if run_scans or not (skip_scan_if_cached and rep_cache):
-        print("[1/5] Running representative 200-stock market scan...")
+        st1 = time.time()
+        print("[1/5] Running representative 200-stock market scan...", flush=True)
         run_market_scan(max_workers=max_workers)
         rep_cache = get_market_scan_cache()
+        print(f"[1/5] Representative scan done in {time.time() - st1:.1f}s", flush=True)
 
     if run_scans or not (skip_scan_if_cached and kospi_cache):
-        print("[2/5] Running KOSPI full scan...")
-        run_single_market_scan("KOSPI", max_workers=max_workers)
+        st2 = time.time()
+        print("[2/5] Running KOSPI full scan...", flush=True)
+        last_kospi_log = [0]
+
+        def _kospi_cb(done: int, total: int, ok: int) -> None:
+            if done == total or done - last_kospi_log[0] >= 200:
+                last_kospi_log[0] = done
+                print(
+                    f"  -> KOSPI {done}/{total} ({ok} ok) | elapsed={time.time() - st2:.1f}s",
+                    flush=True,
+                )
+
+        run_single_market_scan("KOSPI", max_workers=max_workers, progress_cb=_kospi_cb)
         kospi_cache = get_market_cache_for_exchange("KOSPI")
+        print(f"[2/5] KOSPI full scan done in {time.time() - st2:.1f}s", flush=True)
 
     if run_scans or not (skip_scan_if_cached and kosdaq_cache):
-        print("[3/5] Running KOSDAQ full scan...")
-        run_single_market_scan("KOSDAQ", max_workers=max_workers)
-        kosdaq_cache = get_market_cache_for_exchange("KOSDAQ")
+        st3 = time.time()
+        print("[3/5] Running KOSDAQ full scan...", flush=True)
+        last_kosdaq_log = [0]
 
-    print("[4/5] Exporting leaderboards, well-fitting rankings, and highlights...")
+        def _kosdaq_cb(done: int, total: int, ok: int) -> None:
+            if done == total or done - last_kosdaq_log[0] >= 200:
+                last_kosdaq_log[0] = done
+                print(
+                    f"  -> KOSDAQ {done}/{total} ({ok} ok) | elapsed={time.time() - st3:.1f}s",
+                    flush=True,
+                )
+
+        run_single_market_scan("KOSDAQ", max_workers=max_workers, progress_cb=_kosdaq_cb)
+        kosdaq_cache = get_market_cache_for_exchange("KOSDAQ")
+        print(f"[3/5] KOSDAQ full scan done in {time.time() - st3:.1f}s", flush=True)
+
+    st4 = time.time()
+    print("[4/5] Exporting leaderboards, well-fitting rankings, and highlights...", flush=True)
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # Market baseline
@@ -282,6 +310,8 @@ def build_static_bundle(
             if code and code not in snap_by_code:
                 snap_by_code[code] = s
 
+    print(f"[4/5] Leaderboards & highlights exported in {time.time() - st4:.1f}s", flush=True)
+    st5 = time.time()
     target_label = "ALL" if detail_count <= 0 else str(detail_count)
     print(f"[5/5] Exporting detailed stock bundles (target={target_label}, fund_daily_limit={fund_daily_limit})...", flush=True)
     listing = get_krx_listing()
@@ -337,20 +367,31 @@ def build_static_bundle(
         for st in detail_targets
     ]
     done_cnt = 0
+    total_targets = len(detail_targets)
+    last_tick = time.time()
     try:
         with ProcessPoolExecutor(max_workers=max(2, min(max_workers, 8))) as pool:
-            for code, ok in pool.map(_mp_export_worker, tasks, chunksize=2):
+            futs = [pool.submit(_mp_export_worker, t) for t in tasks]
+            for fut in as_completed(futs):
+                code, ok = fut.result()
                 done_cnt += 1
                 if ok:
                     exported_codes.add(code)
-                if done_cnt % 50 == 0 or done_cnt == len(detail_targets):
+                if done_cnt % 50 == 0 or done_cnt == total_targets:
+                    now_t = time.time()
+                    step_elapsed = now_t - st5
+                    batch_sec = now_t - last_tick
+                    last_tick = now_t
+                    eta_min = ((total_targets - done_cnt) * (step_elapsed / max(1, done_cnt))) / 60.0
                     print(
-                        f"  -> {done_cnt}/{len(detail_targets)} exported ({len(exported_codes)} ok)",
+                        f"  -> {done_cnt}/{total_targets} exported ({len(exported_codes)} ok) | "
+                        f"50개={batch_sec:.1f}s | 누적={step_elapsed:.1f}s | ETA={eta_min:.1f}m",
                         flush=True,
                     )
     except (PermissionError, OSError, RuntimeError, BrokenProcessPool):
         exported_codes.clear()
         done_cnt = 0
+        last_tick = time.time()
         with ThreadPoolExecutor(max_workers=max(2, min(max_workers, 6))) as pool:
             futs = {
                 pool.submit(
@@ -369,11 +410,18 @@ def build_static_bundle(
                 done_cnt += 1
                 if fut.result():
                     exported_codes.add(code)
-                if done_cnt % 50 == 0 or done_cnt == len(detail_targets):
+                if done_cnt % 50 == 0 or done_cnt == total_targets:
+                    now_t = time.time()
+                    step_elapsed = now_t - st5
+                    batch_sec = now_t - last_tick
+                    last_tick = now_t
+                    eta_min = ((total_targets - done_cnt) * (step_elapsed / max(1, done_cnt))) / 60.0
                     print(
-                        f"  -> {done_cnt}/{len(detail_targets)} exported ({len(exported_codes)} ok)",
+                        f"  -> {done_cnt}/{total_targets} exported ({len(exported_codes)} ok) | "
+                        f"50개={batch_sec:.1f}s | 누적={step_elapsed:.1f}s | ETA={eta_min:.1f}m",
                         flush=True,
                     )
+    print(f"[5/5] Stock bundles exported in {time.time() - st5:.1f}s", flush=True)
 
     # Build lightweight stocks_index.json across all listed stocks
     index_rows = []

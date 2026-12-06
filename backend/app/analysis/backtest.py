@@ -162,7 +162,11 @@ def compute_score_history_and_backtest(
     for idx in eval_indices:
         df_slice = df.iloc[: idx + 1]
         dt_slice = df_slice.index[-1]
-        mkt_slice = market_df[market_df.index <= dt_slice] if market_df is not None else None
+        mkt_slice = (
+            market_df.iloc[: market_df.index.searchsorted(dt_slice, side="right")]
+            if market_df is not None
+            else None
+        )
         techs, _ = _evaluate_all_techniques(df_slice, market_df=mkt_slice)
         latest_techs = techs
 
