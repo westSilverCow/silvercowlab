@@ -13,7 +13,7 @@ on:
       fund_daily_limit:
         description: "Max uncached/stale fundamentals scrapes per run (0 = unlimited)"
         required: false
-        default: "150"
+        default: "350"
 
 permissions:
   contents: write
@@ -52,7 +52,7 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/backend
         run: |
           DETAIL_CNT="${{ github.event.inputs.detail_count || '0' }}"
-          FUND_LIMIT="${{ github.event.inputs.fund_daily_limit || '150' }}"
+          FUND_LIMIT="${{ github.event.inputs.fund_daily_limit || '350' }}"
           python backend/scripts/build_static_data.py \
             --force-scan \
             --detail-count "$DETAIL_CNT" \
