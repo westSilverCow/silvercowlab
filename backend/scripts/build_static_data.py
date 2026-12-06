@@ -1,0 +1,382 @@
+#!/usr/bin/env python3
+"""Export pre-computed stock analysis, backtesting, and ranking static JSON bundles
+for zero-cost Vercel + GitHub Actions hosting.
+"""
+
+from __future__ import annotations
+
+import argparse
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from concurrent.futures.process import BrokenProcessPool
+from datetime import datetime
+import json
+from pathlib import Path
+import sys
+import time
+from typing import Any, Dict, List
+from zoneinfo import ZoneInfo
+
+BACKEND_ROOT = Path(__file__).resolve().parents[1]
+if str(BACKEND_ROOT) not in sys.path:
+    sys.path.insert(0, str(BACKEND_ROOT))
+
+from app.analysis.backtest import compute_score_history_and_backtest
+from app.analysis.engine import analyze_stock
+from app.analysis.screener import (
+    get_leaderboard,
+    get_market_baseline_summary,
+    get_today_highlights,
+    get_well_fitting_stocks,
+    run_market_scan,
+    run_single_market_scan,
+)
+from app.data.cache import (
+    get_market_cache_for_exchange,
+    get_market_scan_cache,
+    init_db,
+)
+from app.data.fetcher import fetch_daily_ohlcv, fetch_market_index, get_krx_listing
+from app.data.fundamentals import fetch_company_fundamentals
+from app.models.schemas import StockInfo
+
+
+def _serialize_backtest_obj(bt_dict: dict[str, Any]) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for k, v in bt_dict.items():
+        if hasattr(v, "model_dump"):
+            out[k] = v.model_dump()
+        elif isinstance(v, list):
+            out[k] = [x.model_dump() if hasattr(x, "model_dump") else x for x in v]
+        else:
+            out[k] = v
+    return out
+
+
+def _write_json(path: Path, payload: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        encoding="utf-8",
+    )
+
+
+def _export_one_stock(
+    stock: StockInfo,
+    kospi_df,
+    kosdaq_df,
+    out_stocks_dir: Path,
+) -> bool:
+    try:
+        df, _ = fetch_daily_ohlcv(stock.code, years=10)
+        if len(df) < 40:
+            return False
+        mkt_df = kosdaq_df if stock.market == "KOSDAQ" else kospi_df
+
+        report = analyze_stock(
+            stock=stock,
+            df=df,
+            timeframe="D",
+            style="overall",
+            market_df=mkt_df,
+        )
+        bt = compute_score_history_and_backtest(
+            df=df,
+            timeframe="D",
+            style="overall",
+            market_df=mkt_df,
+        )
+
+        # Keep last ~5 years (1,250 trading days) of OHLCV and last 360 bars of overlays
+        # to keep per-stock bundle fast and CDN-friendly while keeping full 10Y backtest.
+        tail_df = df.tail(1250)
+        compact_candles = [
+            [
+                idx.strftime("%Y-%m-%d"),
+                round(float(row["Open"]), 2),
+                round(float(row["High"]), 2),
+                round(float(row["Low"]), 2),
+                round(float(row["Close"]), 2),
+                round(float(row["Volume"]), 0),
+            ]
+            for idx, row in tail_df.iterrows()
+        ]
+
+        analyze_dict = report.model_dump()
+        analyze_dict["overlays"] = {
+            k: v[-360:] for k, v in analyze_dict.get("overlays", {}).items()
+        }
+
+        bt_dict = _serialize_backtest_obj(bt)
+        try:
+            fund_dict = fetch_company_fundamentals(stock).model_dump()
+        except Exception:
+            fund_dict = None
+        bundle = {
+            "c": compact_candles,
+            "a": analyze_dict,
+            "b": bt_dict,
+            "f": fund_dict,
+        }
+        _write_json(out_stocks_dir / f"{stock.code}.json", bundle)
+        return True
+    except Exception as exc:
+        print(f"[WARN] failed exporting {stock.code} {stock.name}: {exc}")
+        return False
+
+
+def _mp_export_worker(args: tuple[dict, Any, Any, str]) -> tuple[str, bool]:
+    st_dict, kospi_df, kosdaq_df, out_dir_str = args
+    st = StockInfo(**st_dict)
+    ok = _export_one_stock(st, kospi_df, kosdaq_df, Path(out_dir_str))
+    return st.code, ok
+
+
+def build_static_bundle(
+    out_dir: Path,
+    detail_count: int = 100,
+    run_scans: bool = False,
+    skip_scan_if_cached: bool = True,
+    max_workers: int = 6,
+) -> None:
+    t0 = time.time()
+    init_db()
+
+    rep_cache = get_market_scan_cache()
+    kospi_cache = get_market_cache_for_exchange("KOSPI")
+    kosdaq_cache = get_market_cache_for_exchange("KOSDAQ")
+
+    if run_scans or not (skip_scan_if_cached and rep_cache):
+        print("[1/5] Running representative 200-stock market scan...")
+        run_market_scan(max_workers=max_workers)
+        rep_cache = get_market_scan_cache()
+
+    if run_scans or not (skip_scan_if_cached and kospi_cache):
+        print("[2/5] Running KOSPI full scan...")
+        run_single_market_scan("KOSPI", max_workers=max_workers)
+        kospi_cache = get_market_cache_for_exchange("KOSPI")
+
+    if run_scans or not (skip_scan_if_cached and kosdaq_cache):
+        print("[3/5] Running KOSDAQ full scan...")
+        run_single_market_scan("KOSDAQ", max_workers=max_workers)
+        kosdaq_cache = get_market_cache_for_exchange("KOSDAQ")
+
+    print("[4/5] Exporting leaderboards, well-fitting rankings, and highlights...")
+    out_dir.mkdir(parents=True, exist_ok=True)
+
+    # Market baseline
+    base_buckets, base_u, base_upd = get_market_baseline_summary()
+    _write_json(
+        out_dir / "market_baseline.json",
+        {
+            "buckets": [b.model_dump() for b in base_buckets],
+            "universe_count": base_u,
+            "updated_at": base_upd,
+        },
+    )
+
+    # Leaderboard meta & per-technique JSON
+    tech_meta = (rep_cache or {}).get("tech_meta", [])
+    _write_json(
+        out_dir / "leaderboard_meta.json",
+        {
+            "ready": rep_cache is not None,
+            "universe_count": (rep_cache or {}).get("universe_count", 0),
+            "baseline_samples": (rep_cache or {}).get("baseline_samples", 0),
+            "updated_at": (rep_cache or {}).get("updated_at"),
+            "techniques": tech_meta,
+        },
+    )
+    for meta in tech_meta:
+        tid = meta["id"]
+        try:
+            lb = get_leaderboard(tid, limit=100).model_dump()
+            _write_json(out_dir / "leaderboard" / f"{tid}.json", lb)
+        except Exception as exc:
+            print(f"[WARN] leaderboard {tid}: {exc}")
+
+    # Well-fitting rankings per market + technique
+    wf_dir = out_dir / "well_fitting"
+    for mkt in ("KOSPI", "KOSDAQ"):
+        catalog_written = False
+        for meta in tech_meta:
+            tid = meta["id"]
+            try:
+                wf = get_well_fitting_stocks(
+                    market=mkt,
+                    technique_id=tid,
+                    sort_by="hits",
+                    signal_filter="all",
+                    exclude_na=False,
+                    limit=150,
+                ).model_dump()
+                if not catalog_written:
+                    _write_json(
+                        wf_dir / f"catalog_{mkt}.json",
+                        wf.get("techniques_catalog", []),
+                    )
+                    catalog_written = True
+                # Deduplicate heavy catalog list from each per-technique file
+                wf["techniques_catalog"] = []
+                _write_json(wf_dir / f"{mkt}_{tid}.json", wf)
+            except Exception as exc:
+                print(f"[WARN] well_fitting {mkt}/{tid}: {exc}")
+
+    # Today highlights (Top 10 overall & Top 10 historical hits)
+    highlights = get_today_highlights(limit=10)
+    _write_json(out_dir / "today_highlights.json", highlights.model_dump())
+
+    # Collect snapshot scores for stocks_index.json
+    snap_by_code: Dict[str, dict] = {}
+    tech_names = {m["id"]: m["name"] for m in tech_meta if m.get("id") and m.get("name")}
+    for c in (kospi_cache, kosdaq_cache, rep_cache):
+        if not c:
+            continue
+        for s in c.get("stock_snapshots", []):
+            code = s.get("code")
+            if code and code not in snap_by_code:
+                snap_by_code[code] = s
+
+    print(f"[5/5] Exporting detailed stock bundles (target={detail_count})...", flush=True)
+    listing = get_krx_listing()
+    by_code: Dict[str, StockInfo] = {s.code: s for s in listing}
+
+    # Always include top overall + top hit highlight stocks + top marcap stocks
+    priority_codes: List[str] = []
+    for h in highlights.top_overall_stocks + highlights.top_hit_stocks:
+        if h.code in by_code and h.code not in priority_codes:
+            priority_codes.append(h.code)
+    for s in listing:
+        if len(priority_codes) >= detail_count:
+            break
+        if s.code not in priority_codes:
+            priority_codes.append(s.code)
+
+    detail_targets = [by_code[c] for c in priority_codes if c in by_code]
+
+    try:
+        kospi_df = fetch_market_index("KOSPI", years=10)
+    except Exception:
+        kospi_df = None
+    try:
+        kosdaq_df = fetch_market_index("KOSDAQ", years=10)
+    except Exception:
+        kosdaq_df = None
+
+    stocks_dir = out_dir / "stocks"
+    stocks_dir.mkdir(parents=True, exist_ok=True)
+    exported_codes: set[str] = set()
+
+    tasks = [
+        (st.model_dump(), kospi_df, kosdaq_df, str(stocks_dir))
+        for st in detail_targets
+    ]
+    done_cnt = 0
+    try:
+        with ProcessPoolExecutor(max_workers=max(2, min(max_workers, 8))) as pool:
+            for code, ok in pool.map(_mp_export_worker, tasks, chunksize=2):
+                done_cnt += 1
+                if ok:
+                    exported_codes.add(code)
+                if done_cnt % 20 == 0 or done_cnt == len(detail_targets):
+                    print(
+                        f"  -> {done_cnt}/{len(detail_targets)} exported ({len(exported_codes)} ok)",
+                        flush=True,
+                    )
+    except (PermissionError, OSError, RuntimeError, BrokenProcessPool):
+        exported_codes.clear()
+        done_cnt = 0
+        with ThreadPoolExecutor(max_workers=max(2, min(max_workers, 6))) as pool:
+            futs = {
+                pool.submit(_export_one_stock, st, kospi_df, kosdaq_df, stocks_dir): st.code
+                for st in detail_targets
+            }
+            for fut in as_completed(futs):
+                code = futs[fut]
+                done_cnt += 1
+                if fut.result():
+                    exported_codes.add(code)
+                if done_cnt % 20 == 0 or done_cnt == len(detail_targets):
+                    print(
+                        f"  -> {done_cnt}/{len(detail_targets)} exported ({len(exported_codes)} ok)",
+                        flush=True,
+                    )
+
+    # Build lightweight stocks_index.json across all listed stocks
+    index_rows = []
+    for st in listing:
+        snap = snap_by_code.get(st.code, {})
+        best_tid = None
+        best_rel = -1.0
+        best_rate = None
+        best_hit = None
+        best_tot = None
+        for tid, p in snap.get("tech_perf", {}).items():
+            h_cnt, tot = int(p[0]), int(p[1])
+            if tot < 5:
+                continue
+            rel = (h_cnt + 3.0) / (tot + 6.0)
+            if rel > best_rel:
+                best_rel = rel
+                best_tid = tid
+                best_rate = round((h_cnt / tot) * 100.0, 1)
+                best_hit = h_cnt
+                best_tot = tot
+
+        index_rows.append(
+            {
+                "code": st.code,
+                "name": st.name,
+                "market": st.market,
+                "close": float(snap.get("close") or st.close or 0.0) or None,
+                "change_ratio": st.change_ratio,
+                "marcap": st.marcap,
+                "overall_score": snap.get("overall_score"),
+                "hit_rate": best_rate,
+                "hit_count": best_hit,
+                "total_judged": best_tot,
+                "best_tech_name": tech_names.get(best_tid, best_tid) if best_tid else None,
+                "has_detail": st.code in exported_codes,
+            }
+        )
+
+    _write_json(out_dir / "stocks_index.json", index_rows)
+
+    now_kst = datetime.now(ZoneInfo("Asia/Seoul")).strftime("%Y-%m-%d %H:%M KST")
+    _write_json(
+        out_dir / "meta.json",
+        {
+            "mode": "static",
+            "updated_at": now_kst,
+            "universe_count": (rep_cache or {}).get("universe_count", 0),
+            "kospi_count": int((kospi_cache or {}).get("universe_count", 0)),
+            "kosdaq_count": int((kosdaq_cache or {}).get("universe_count", 0)),
+            "detail_count": len(exported_codes),
+            "baseline_samples": (rep_cache or {}).get("baseline_samples", 0),
+        },
+    )
+    print(f"[DONE] Static data bundle built in {time.time() - t0:.1f}s -> {out_dir}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="Build static JSON datasets for Vercel.")
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path(__file__).resolve().parents[2] / "frontend" / "public" / "data",
+    )
+    parser.add_argument("--detail-count", type=int, default=100)
+    parser.add_argument("--force-scan", action="store_true")
+    parser.add_argument("--max-workers", type=int, default=6)
+    args = parser.parse_args()
+
+    build_static_bundle(
+        out_dir=args.out_dir,
+        detail_count=args.detail_count,
+        run_scans=args.force_scan,
+        skip_scan_if_cached=not args.force_scan,
+        max_workers=args.max_workers,
+    )
+
+
+if __name__ == "__main__":
+    main()

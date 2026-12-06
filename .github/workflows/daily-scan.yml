@@ -1,0 +1,63 @@
+name: Daily Post-Close Backtest & Ranking Static Export
+
+on:
+  schedule:
+    # 평일(월~금) 오후 4시 20분 KST (07:20 UTC) 장 마감 후 자동 실행
+    - cron: "20 7 * * 1-5"
+  workflow_dispatch:
+    inputs:
+      detail_count:
+        description: "Number of top stocks to export full detail bundles for"
+        required: false
+        default: "250"
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-publish-static-data:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r backend/requirements.txt
+
+      - name: Restore SQLite market & OHLCV cache
+        uses: actions/cache@v4
+        with:
+          path: backend/storage
+          key: stock-cache-${{ github.run_id }}
+          restore-keys: |
+            stock-cache-
+
+      - name: Run full post-close scans & export static JSON bundles
+        env:
+          PYTHONPATH: ${{ github.workspace }}/backend
+        run: |
+          DETAIL_CNT="${{ github.event.inputs.detail_count || '250' }}"
+          python backend/scripts/build_static_data.py --force-scan --detail-count "$DETAIL_CNT" --max-workers 6
+
+      - name: Commit updated static data JSONs
+        run: |
+          git config user.name "silvercow-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add frontend/public/data
+          if git diff --staged --quiet; then
+            echo "No static data changes to commit."
+          else
+            git commit -m "chore(data): update daily post-close backtest & ranking data [skip ci-checks]"
+            git push
+          fi
