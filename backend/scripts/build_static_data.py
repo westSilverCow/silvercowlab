@@ -31,6 +31,7 @@ from app.analysis.screener import (
     run_single_market_scan,
 )
 from app.data.cache import (
+    get_cached_fundamentals,
     get_market_cache_for_exchange,
     get_market_scan_cache,
     init_db,
@@ -60,11 +61,39 @@ def _write_json(path: Path, payload: Any) -> None:
     )
 
 
+def _compress_overlays(
+    overlays: dict[str, Any],
+    candle_times: list[str],
+    tail_bars: int = 180,
+) -> dict[str, list[float | None]]:
+    """Compress indicator overlay series to tail numeric lists aligned to compact_candles."""
+    if not overlays or not candle_times:
+        return {}
+    aligned_times = candle_times[-tail_bars:]
+    out: dict[str, list[float | None]] = {}
+    for key, pts in overlays.items():
+        if not isinstance(pts, list) or not pts:
+            continue
+        by_time: dict[str, float] = {}
+        for pt in pts:
+            if isinstance(pt, dict):
+                t = pt.get("time")
+                v = pt.get("value")
+                if t is not None and v is not None:
+                    by_time[str(t)] = round(float(v), 2)
+        series = [by_time.get(t) for t in aligned_times]
+        if any(v is not None for v in series):
+            out[key] = series
+    return out
+
+
 def _export_one_stock(
     stock: StockInfo,
     kospi_df,
     kosdaq_df,
     out_stocks_dir: Path,
+    allow_fund_scrape: bool = True,
+    fund_cache_ttl_sec: int = 14 * 86400,
 ) -> bool:
     try:
         df, _ = fetch_daily_ohlcv(stock.code, years=10)
@@ -86,9 +115,9 @@ def _export_one_stock(
             market_df=mkt_df,
         )
 
-        # Keep last ~5 years (1,250 trading days) of OHLCV and last 360 bars of overlays
-        # to keep per-stock bundle fast and CDN-friendly while keeping full 10Y backtest.
-        tail_df = df.tail(1250)
+        # Keep ~3.6 years (900 trading days) of OHLCV and compact 180-bar numeric overlays
+        # so all ~2,700 stocks fit cleanly inside static CDN limits while retaining 10Y backtests.
+        tail_df = df.tail(900)
         compact_candles = [
             [
                 idx.strftime("%Y-%m-%d"),
@@ -100,22 +129,29 @@ def _export_one_stock(
             ]
             for idx, row in tail_df.iterrows()
         ]
+        candle_times = [row[0] for row in compact_candles]
 
         analyze_dict = report.model_dump()
-        analyze_dict["overlays"] = {
-            k: v[-360:] for k, v in analyze_dict.get("overlays", {}).items()
-        }
+        compact_ov = _compress_overlays(
+            analyze_dict.get("overlays", {}),
+            candle_times=candle_times,
+            tail_bars=180,
+        )
+        analyze_dict["overlays"] = {}
 
         bt_dict = _serialize_backtest_obj(bt)
-        try:
-            fund_dict = fetch_company_fundamentals(stock).model_dump()
-        except Exception:
-            fund_dict = None
+        fund_dict = get_cached_fundamentals(stock.code, ttl_sec=fund_cache_ttl_sec)
+        if fund_dict is None and allow_fund_scrape:
+            try:
+                fund_dict = fetch_company_fundamentals(stock).model_dump()
+            except Exception:
+                fund_dict = None
         bundle = {
             "c": compact_candles,
             "a": analyze_dict,
             "b": bt_dict,
             "f": fund_dict,
+            "ov": compact_ov,
         }
         _write_json(out_stocks_dir / f"{stock.code}.json", bundle)
         return True
@@ -124,10 +160,19 @@ def _export_one_stock(
         return False
 
 
-def _mp_export_worker(args: tuple[dict, Any, Any, str]) -> tuple[str, bool]:
-    st_dict, kospi_df, kosdaq_df, out_dir_str = args
+def _mp_export_worker(
+    args: tuple[dict, Any, Any, str, bool, int],
+) -> tuple[str, bool]:
+    st_dict, kospi_df, kosdaq_df, out_dir_str, allow_fund_scrape, fund_cache_ttl_sec = args
     st = StockInfo(**st_dict)
-    ok = _export_one_stock(st, kospi_df, kosdaq_df, Path(out_dir_str))
+    ok = _export_one_stock(
+        st,
+        kospi_df,
+        kosdaq_df,
+        Path(out_dir_str),
+        allow_fund_scrape=allow_fund_scrape,
+        fund_cache_ttl_sec=fund_cache_ttl_sec,
+    )
     return st.code, ok
 
 
@@ -137,6 +182,7 @@ def build_static_bundle(
     run_scans: bool = False,
     skip_scan_if_cached: bool = True,
     max_workers: int = 6,
+    fund_daily_limit: int = 350,
 ) -> None:
     t0 = time.time()
     init_db()
@@ -236,22 +282,35 @@ def build_static_bundle(
             if code and code not in snap_by_code:
                 snap_by_code[code] = s
 
-    print(f"[5/5] Exporting detailed stock bundles (target={detail_count})...", flush=True)
+    target_label = "ALL" if detail_count <= 0 else str(detail_count)
+    print(f"[5/5] Exporting detailed stock bundles (target={target_label}, fund_daily_limit={fund_daily_limit})...", flush=True)
     listing = get_krx_listing()
     by_code: Dict[str, StockInfo] = {s.code: s for s in listing}
 
-    # Always include top overall + top hit highlight stocks + top marcap stocks
+    # Always include top overall + top hit highlight stocks + marcap-ordered stocks
     priority_codes: List[str] = []
     for h in highlights.top_overall_stocks + highlights.top_hit_stocks:
         if h.code in by_code and h.code not in priority_codes:
             priority_codes.append(h.code)
     for s in listing:
-        if len(priority_codes) >= detail_count:
+        if detail_count > 0 and len(priority_codes) >= detail_count:
             break
         if s.code not in priority_codes:
             priority_codes.append(s.code)
 
     detail_targets = [by_code[c] for c in priority_codes if c in by_code]
+    fund_ttl_sec = 14 * 86400
+    scrape_allowed_codes: set[str] = set()
+    if fund_daily_limit == 0:
+        scrape_allowed_codes = {s.code for s in detail_targets}
+    elif fund_daily_limit > 0:
+        uncached_or_stale: List[str] = []
+        for s in detail_targets:
+            if get_cached_fundamentals(s.code, ttl_sec=fund_ttl_sec) is None:
+                uncached_or_stale.append(s.code)
+            if len(uncached_or_stale) >= fund_daily_limit:
+                break
+        scrape_allowed_codes = set(uncached_or_stale)
 
     try:
         kospi_df = fetch_market_index("KOSPI", years=10)
@@ -267,7 +326,14 @@ def build_static_bundle(
     exported_codes: set[str] = set()
 
     tasks = [
-        (st.model_dump(), kospi_df, kosdaq_df, str(stocks_dir))
+        (
+            st.model_dump(),
+            kospi_df,
+            kosdaq_df,
+            str(stocks_dir),
+            st.code in scrape_allowed_codes,
+            fund_ttl_sec,
+        )
         for st in detail_targets
     ]
     done_cnt = 0
@@ -277,7 +343,7 @@ def build_static_bundle(
                 done_cnt += 1
                 if ok:
                     exported_codes.add(code)
-                if done_cnt % 20 == 0 or done_cnt == len(detail_targets):
+                if done_cnt % 50 == 0 or done_cnt == len(detail_targets):
                     print(
                         f"  -> {done_cnt}/{len(detail_targets)} exported ({len(exported_codes)} ok)",
                         flush=True,
@@ -287,7 +353,15 @@ def build_static_bundle(
         done_cnt = 0
         with ThreadPoolExecutor(max_workers=max(2, min(max_workers, 6))) as pool:
             futs = {
-                pool.submit(_export_one_stock, st, kospi_df, kosdaq_df, stocks_dir): st.code
+                pool.submit(
+                    _export_one_stock,
+                    st,
+                    kospi_df,
+                    kosdaq_df,
+                    stocks_dir,
+                    st.code in scrape_allowed_codes,
+                    fund_ttl_sec,
+                ): st.code
                 for st in detail_targets
             }
             for fut in as_completed(futs):
@@ -295,7 +369,7 @@ def build_static_bundle(
                 done_cnt += 1
                 if fut.result():
                     exported_codes.add(code)
-                if done_cnt % 20 == 0 or done_cnt == len(detail_targets):
+                if done_cnt % 50 == 0 or done_cnt == len(detail_targets):
                     print(
                         f"  -> {done_cnt}/{len(detail_targets)} exported ({len(exported_codes)} ok)",
                         flush=True,
@@ -364,7 +438,18 @@ def main() -> None:
         type=Path,
         default=Path(__file__).resolve().parents[2] / "frontend" / "public" / "data",
     )
-    parser.add_argument("--detail-count", type=int, default=100)
+    parser.add_argument(
+        "--detail-count",
+        type=int,
+        default=100,
+        help="Number of top stocks to export (0 = export all listed stocks)",
+    )
+    parser.add_argument(
+        "--fund-daily-limit",
+        type=int,
+        default=350,
+        help="Max uncached/stale fundamentals scrapes per run (0 = unlimited, -1 = cached only)",
+    )
     parser.add_argument("--force-scan", action="store_true")
     parser.add_argument("--max-workers", type=int, default=6)
     args = parser.parse_args()
@@ -375,6 +460,7 @@ def main() -> None:
         run_scans=args.force_scan,
         skip_scan_if_cached=not args.force_scan,
         max_workers=args.max_workers,
+        fund_daily_limit=args.fund_daily_limit,
     )
 
 

@@ -1,7 +1,7 @@
 import type { MetadataRoute } from "next";
 import { TECHNIQUE_ENCYCLOPEDIA } from "@/lib/encyclopedia";
 import { BEGINNER_GUIDES } from "@/lib/guides";
-import { getExportedStockCodes } from "@/lib/staticStockLoader";
+import { getTopSeoStockCodes } from "@/lib/staticStockLoader";
 
 export const dynamic = "force-static";
 
@@ -36,7 +36,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.8,
   }));
 
-  const stockCodes = await getExportedStockCodes();
+  const stockCodes = await getTopSeoStockCodes(300);
   const stockPages: MetadataRoute.Sitemap = stockCodes.map((code) => ({
     url: `${BASE_URL}/stock/${code}`,
     lastModified: now,

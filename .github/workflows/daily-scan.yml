@@ -1,4 +1,4 @@
-name: Daily Post-Close Backtest & Ranking Static Export
+name: Daily Post-Close Backtest & Full-Market Deploy
 
 on:
   schedule:
@@ -7,9 +7,13 @@ on:
   workflow_dispatch:
     inputs:
       detail_count:
-        description: "Number of top stocks to export full detail bundles for"
+        description: "Number of stocks to export (0 = ALL KRX stocks)"
         required: false
-        default: "250"
+        default: "0"
+      fund_daily_limit:
+        description: "Max uncached/stale fundamentals scrapes per run (0 = unlimited)"
+        required: false
+        default: "350"
 
 permissions:
   contents: write
@@ -17,7 +21,7 @@ permissions:
 jobs:
   build-and-publish-static-data:
     runs-on: ubuntu-latest
-    timeout-minutes: 35
+    timeout-minutes: 50
 
     steps:
       - name: Checkout repository
@@ -35,7 +39,7 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r backend/requirements.txt
 
-      - name: Restore SQLite market & OHLCV cache
+      - name: Restore SQLite market, OHLCV & fundamentals cache
         uses: actions/cache@v4
         with:
           path: backend/storage
@@ -43,21 +47,69 @@ jobs:
           restore-keys: |
             stock-cache-
 
-      - name: Run full post-close scans & export static JSON bundles
+      - name: Run full post-close scans & export compact static JSON bundles
         env:
           PYTHONPATH: ${{ github.workspace }}/backend
         run: |
-          DETAIL_CNT="${{ github.event.inputs.detail_count || '250' }}"
-          python backend/scripts/build_static_data.py --force-scan --detail-count "$DETAIL_CNT" --max-workers 6
+          DETAIL_CNT="${{ github.event.inputs.detail_count || '0' }}"
+          FUND_LIMIT="${{ github.event.inputs.fund_daily_limit || '350' }}"
+          python backend/scripts/build_static_data.py \
+            --force-scan \
+            --detail-count "$DETAIL_CNT" \
+            --fund-daily-limit "$FUND_LIMIT" \
+            --max-workers 6
 
-      - name: Commit updated static data JSONs
+      - name: Save exported full-market stocks JSON cache
+        uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: frontend/public/data/stocks
+          key: exported-stocks-${{ github.run_id }}
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies & build static export
+        working-directory: frontend
+        env:
+          NEXT_PUBLIC_STATIC_MODE: "true"
+        run: |
+          npm ci
+          npm run build
+
+      - name: Deploy full static site (2,700+ stocks) to Cloudflare Workers
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "[INFO] CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID secret is not set; skipping Wrangler deploy."
+            exit 0
+          fi
+          npx --yes wrangler@4 deploy \
+            --assets=frontend/out \
+            --name=silvercowlab \
+            --compatibility-date=2025-01-01
+
+      - name: Commit lightweight summary & ranking metadata to GitHub
         run: |
           git config user.name "silvercow-bot"
           git config user.email "actions@users.noreply.github.com"
-          git add frontend/public/data
+          git add \
+            frontend/public/data/meta.json \
+            frontend/public/data/today_highlights.json \
+            frontend/public/data/market_baseline.json \
+            frontend/public/data/leaderboard_meta.json \
+            frontend/public/data/stocks_index.json \
+            frontend/public/data/leaderboard \
+            frontend/public/data/well_fitting
           if git diff --staged --quiet; then
-            echo "No static data changes to commit."
+            echo "No static summary changes to commit."
           else
-            git commit -m "chore(data): update daily post-close backtest & ranking data [skip ci-checks]"
+            git commit -m "chore(data): update daily summary & rankings [skip ci]"
             git push
           fi

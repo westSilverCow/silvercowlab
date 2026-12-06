@@ -1,22 +1,15 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import type {
-  AnalysisReportResponse,
-  BacktestBucketStats,
-  BacktestReportResponse,
-  FundamentalsResponse,
-  StockOHLCVResponse,
-  TodayHighlightsResponse,
+import {
+  hydrateStaticOverlays,
+  type AnalysisReportResponse,
+  type BacktestBucketStats,
+  type BacktestReportResponse,
+  type FundamentalsResponse,
+  type StaticStockBundle,
+  type StockOHLCVResponse,
+  type TodayHighlightsResponse,
 } from "@/lib/api";
-
-type StaticStockTuple = [string, number, number, number, number, number];
-
-interface StaticStockBundle {
-  c: StaticStockTuple[];
-  a: AnalysisReportResponse;
-  b: BacktestReportResponse;
-  f?: FundamentalsResponse | null;
-}
 
 export interface StaticStockPageData {
   initialOhlcv: StockOHLCVResponse | null;
@@ -46,6 +39,28 @@ export async function getExportedStockCodes(): Promise<string[]> {
   } catch {
     return [];
   }
+}
+
+export async function getTopSeoStockCodes(limit = 300): Promise<string[]> {
+  const exported = await getExportedStockCodes();
+  if (exported.length <= limit) return exported;
+
+  const exportedSet = new Set(exported);
+  const indexRows = await readJsonSafe<
+    Array<{ code: string; marcap?: number | null }>
+  >(path.join(process.cwd(), "public", "data", "stocks_index.json"));
+
+  if (!Array.isArray(indexRows) || indexRows.length === 0) {
+    return exported.slice(0, limit);
+  }
+
+  const picked = indexRows
+    .filter((row) => exportedSet.has(row.code))
+    .sort((a, b) => (b.marcap ?? 0) - (a.marcap ?? 0))
+    .slice(0, limit)
+    .map((row) => row.code);
+
+  return picked.length > 0 ? picked : exported.slice(0, limit);
 }
 
 export async function loadStaticStockPageData(
@@ -92,7 +107,14 @@ export async function loadStaticStockPageData(
       source: "GitHub Actions Daily Cache (KRX/FDR)",
       cached: true,
     };
-    initialAnalysis = bundle.a;
+    initialAnalysis = {
+      ...bundle.a,
+      overlays: hydrateStaticOverlays(
+        bundle.c,
+        bundle.a.overlays,
+        bundle.ov
+      ),
+    };
     initialBacktest = {
       ...bundle.b,
       ticker: bundle.b.ticker || bundle.a.stock.code,

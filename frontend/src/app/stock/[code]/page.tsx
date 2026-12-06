@@ -2,12 +2,12 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import HomeClient from "@/components/HomeClient";
 import {
-  getExportedStockCodes,
+  getTopSeoStockCodes,
   loadStaticStockPageData,
 } from "@/lib/staticStockLoader";
 
 export async function generateStaticParams() {
-  const codes = await getExportedStockCodes();
+  const codes = await getTopSeoStockCodes(300);
   if (codes.length === 0) {
     return [{ code: "005930" }];
   }

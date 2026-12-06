@@ -505,13 +505,42 @@ export const IS_STATIC_MODE =
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "";
 
-type StaticStockTuple = [string, number, number, number, number, number];
+export type StaticStockTuple = [string, number, number, number, number, number];
 
-interface StaticStockBundle {
+export interface StaticStockBundle {
   c: StaticStockTuple[];
   a: AnalysisReportResponse;
   b: BacktestReportResponse;
   f?: FundamentalsResponse | null;
+  ov?: Record<string, (number | null)[]>;
+}
+
+export function hydrateStaticOverlays(
+  candles: StaticStockTuple[],
+  rawOverlays?: Record<string, OverlayPoint[]>,
+  compactOv?: Record<string, (number | null)[]>
+): Record<string, OverlayPoint[]> {
+  const result: Record<string, OverlayPoint[]> = { ...(rawOverlays || {}) };
+  if (!compactOv || !candles || candles.length === 0) {
+    return result;
+  }
+  for (const [key, series] of Object.entries(compactOv)) {
+    if (!Array.isArray(series) || series.length === 0) continue;
+    const takeLen = Math.min(series.length, candles.length);
+    const candleOffset = candles.length - takeLen;
+    const seriesOffset = series.length - takeLen;
+    const pts: OverlayPoint[] = [];
+    for (let i = 0; i < takeLen; i++) {
+      const val = series[seriesOffset + i];
+      if (val !== null && val !== undefined && Number.isFinite(val)) {
+        pts.push({ time: candles[candleOffset + i][0], value: val });
+      }
+    }
+    if (pts.length > 0) {
+      result[key] = pts;
+    }
+  }
+  return result;
 }
 
 const staticJsonCache = new Map<string, Promise<unknown>>();
@@ -593,7 +622,23 @@ function resampleCandles(daily: CandleBar[], timeframe: Timeframe): CandleBar[] 
 async function fetchStaticStockBundle(code: string): Promise<StaticStockBundle> {
   const padded = code.trim().padStart(6, "0");
   try {
-    return await fetchStaticJson<StaticStockBundle>(`/data/stocks/${padded}.json`);
+    const rawBundle = await fetchStaticJson<StaticStockBundle>(
+      `/data/stocks/${padded}.json`
+    );
+    if (rawBundle.ov && Object.keys(rawBundle.ov).length > 0) {
+      return {
+        ...rawBundle,
+        a: {
+          ...rawBundle.a,
+          overlays: hydrateStaticOverlays(
+            rawBundle.c,
+            rawBundle.a.overlays,
+            rawBundle.ov
+          ),
+        },
+      };
+    }
+    return rawBundle;
   } catch {
     const idx = await fetchStaticIndex();
     const found = idx.find((s) => s.code === padded);
@@ -832,7 +877,7 @@ export async function fetchStockFundamentals(
       beginner_health_score: 50,
       beginner_health_label: "요약 미제공",
       beginner_verdict:
-        `${bundle.a.stock.name}의 상세 기업·재무 데이터는 시가총액 상위 종목 위주로 제공됩니다.`,
+        `${bundle.a.stock.name}의 상세 기업·재무 데이터는 순차적으로 수집·업데이트 중입니다. 상단 차트·50종 기법·백테스트 통계는 정상 제공됩니다.`,
       beginner_tips: [],
       annual_periods: [],
       annual_rows: [],
