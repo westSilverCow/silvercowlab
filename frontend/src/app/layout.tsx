@@ -25,6 +25,11 @@ export const metadata: Metadata = {
     index: true,
     follow: true,
   },
+  verification: {
+    other: {
+      "naver-site-verification": "70170c073a5fc14f8b3107dd071efad876639045",
+    },
+  },
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
