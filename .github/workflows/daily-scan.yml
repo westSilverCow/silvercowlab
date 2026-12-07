@@ -83,6 +83,7 @@ jobs:
         working-directory: frontend
         env:
           NEXT_PUBLIC_STATIC_MODE: "true"
+          NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY: ${{ secrets.NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY }}
         run: |
           T0=$(date +%s)
           npm ci
