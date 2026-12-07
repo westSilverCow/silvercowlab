@@ -122,5 +122,7 @@ jobs:
             echo "No static summary changes to commit."
           else
             git commit -m "chore(data): update daily summary & rankings [skip ci]"
+            git stash push -m "temp-stocks" -- frontend/public/data/stocks || true
+            git pull --rebase -X theirs origin main
             git push
           fi
