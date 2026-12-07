@@ -31,6 +31,7 @@ from app.analysis.screener import (
     run_single_market_scan,
 )
 from app.data.cache import (
+    checkpoint_db,
     get_cached_fundamentals,
     get_market_cache_for_exchange,
     get_market_scan_cache,
@@ -476,6 +477,7 @@ def build_static_bundle(
             "baseline_samples": (rep_cache or {}).get("baseline_samples", 0),
         },
     )
+    checkpoint_db()
     print(f"[DONE] Static data bundle built in {time.time() - t0:.1f}s -> {out_dir}")
 
 

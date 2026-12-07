@@ -1,17 +1,33 @@
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 import json
+from pathlib import Path
 import sqlite3
+import threading
 import time
 from typing import Any, Optional
 from zoneinfo import ZoneInfo
 
 from app.config import DB_PATH
 
+_DB_INIT_LOCK = threading.Lock()
+_DB_INITIALIZED = False
 
-def init_db() -> None:
-    """Initialize SQLite cache tables if they do not exist."""
+
+def _remove_corrupted_db_files() -> None:
+    """Delete DB and WAL/SHM sidecar files if SQLite reports file corruption."""
+    for suffix in ("", "-wal", "-shm"):
+        p = Path(f"{DB_PATH}{suffix}")
+        try:
+            if p.exists():
+                p.unlink()
+        except OSError:
+            pass
+
+
+def _create_schema() -> None:
     with sqlite3.connect(DB_PATH, timeout=30.0) as conn:
+        conn.execute("PRAGMA busy_timeout=30000;")
         conn.execute("PRAGMA journal_mode=WAL;")
         conn.execute(
             """
@@ -113,10 +129,40 @@ def init_db() -> None:
         conn.commit()
 
 
+def init_db(force: bool = False) -> None:
+    """Initialize SQLite cache tables once per process, auto-recovering corrupted DB files."""
+    global _DB_INITIALIZED
+    if _DB_INITIALIZED and not force:
+        return
+    with _DB_INIT_LOCK:
+        if _DB_INITIALIZED and not force:
+            return
+        try:
+            _create_schema()
+        except sqlite3.DatabaseError as exc:
+            print(f"[WARN] Corrupted SQLite cache detected ({exc}); resetting {DB_PATH}")
+            _remove_corrupted_db_files()
+            _create_schema()
+        _DB_INITIALIZED = True
+
+
+def checkpoint_db() -> None:
+    """Flush WAL contents into the main SQLite file before CI cache archival."""
+    try:
+        init_db()
+        with sqlite3.connect(DB_PATH, timeout=30.0) as conn:
+            conn.execute("PRAGMA busy_timeout=30000;")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+            conn.commit()
+    except sqlite3.DatabaseError:
+        _remove_corrupted_db_files()
+
+
 @contextmanager
 def get_conn():
     init_db()
     conn = sqlite3.connect(DB_PATH, timeout=30.0)
+    conn.execute("PRAGMA busy_timeout=30000;")
     try:
         yield conn
     finally:
