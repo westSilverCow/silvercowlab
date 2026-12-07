@@ -1,0 +1,34 @@
+name: Deploy Cloudflare Cron Trigger Worker
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "cron-trigger/**"
+      - ".github/workflows/deploy-cron.yml"
+  workflow_dispatch:
+
+jobs:
+  deploy-cron:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Deploy silvercowlab-cron Worker
+        working-directory: cron-trigger
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "[INFO] Cloudflare secrets not set; skipping."
+            exit 0
+          fi
+          npx --yes wrangler@4 deploy

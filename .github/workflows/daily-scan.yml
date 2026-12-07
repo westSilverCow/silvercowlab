@@ -18,6 +18,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: daily-scan
+  cancel-in-progress: false
+
 jobs:
   build-and-publish-static-data:
     runs-on: ubuntu-latest
