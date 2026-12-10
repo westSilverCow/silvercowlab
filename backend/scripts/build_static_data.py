@@ -114,7 +114,7 @@ def _export_one_stock(
             timeframe="D",
             style="overall",
             market_df=mkt_df,
-            max_eval_points=55,
+            max_eval_points=42,
         )
 
         # Keep ~3.6 years (900 trading days) of OHLCV and compact 180-bar numeric overlays
