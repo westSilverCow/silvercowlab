@@ -3,6 +3,7 @@ import Script from "next/script";
 import "./globals.css";
 
 const GA_MEASUREMENT_ID = "G-DL2LJYNQQ7";
+const ADSENSE_CLIENT_ID = "ca-pub-4843487788185893";
 
 const SITE_URL =
   process.env.NEXT_PUBLIC_SITE_URL || "https://silvercowlab.com";
@@ -40,6 +41,7 @@ export const metadata: Metadata = {
   verification: {
     other: {
       "naver-site-verification": "70170c073a5fc14f8b3107dd071efad876639045",
+      "google-adsense-account": ADSENSE_CLIENT_ID,
     },
   },
 };
@@ -56,6 +58,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="ko" className="h-full antialiased">
       <head>
+        <script
+          async
+          src={`https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${ADSENSE_CLIENT_ID}`}
+          crossOrigin="anonymous"
+        />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(websiteJsonLd) }}
