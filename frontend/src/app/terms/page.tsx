@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "이용약관 및 면책고지",
   description: "50개 차트 알고리즘 백테스팅 확률 판독기 이용약관 및 투자 면책 조항",
+  alternates: { canonical: "/terms" },
 };
 
 export default function TermsPage() {

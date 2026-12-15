@@ -1,5 +1,10 @@
+import type { Metadata } from "next";
 import HomeClient from "@/components/HomeClient";
 import { loadStaticStockPageData } from "@/lib/staticStockLoader";
+
+export const metadata: Metadata = {
+  alternates: { canonical: "/" },
+};
 
 export default async function HomePage() {
   const {

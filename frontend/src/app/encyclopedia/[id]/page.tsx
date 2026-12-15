@@ -20,6 +20,7 @@ export async function generateMetadata({
   return {
     title: `${entry.name} 원리 및 차트 해석법`,
     description: `${entry.whatIsIt} ${entry.principle}`,
+    alternates: { canonical: `/encyclopedia/${encodeURIComponent(entry.id)}` },
   };
 }
 

@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 export const metadata: Metadata = {
   title: "개인정보처리방침",
   description: "50개 차트 알고리즘 백테스팅 확률 판독기 개인정보처리방침 및 쿠키·광고 안내",
+  alternates: { canonical: "/privacy" },
 };
 
 export default function PrivacyPage() {

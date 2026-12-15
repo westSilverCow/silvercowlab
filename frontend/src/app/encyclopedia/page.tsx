@@ -8,6 +8,7 @@ export const metadata: Metadata = {
   title: "50종 차트 분석 기법 백과사전",
   description:
     "다우 이론, 엘리어트 파동, 일목균형표, RSI, MACD, 볼린저 밴드 등 50개 기술적 분석 기법의 원리와 해석법을 쉽게 정리한 교과서형 백과사전",
+  alternates: { canonical: "/encyclopedia" },
 };
 
 export default function EncyclopediaIndexPage() {

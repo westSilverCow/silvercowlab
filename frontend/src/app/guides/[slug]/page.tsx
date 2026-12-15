@@ -21,6 +21,7 @@ export async function generateMetadata({
   return {
     title: guide.title,
     description: guide.summary,
+    alternates: { canonical: `/guides/${encodeURIComponent(guide.slug)}` },
   };
 }
 

@@ -5,6 +5,7 @@ export const metadata: Metadata = {
   title: "서비스 소개",
   description:
     "50개 차트 알고리즘 백테스팅 확률 판독기의 과거 방향 일치율 산출 원리, 초보자 3초 판독 철학 및 데이터 안내",
+  alternates: { canonical: "/about" },
 };
 
 export default function AboutPage() {
