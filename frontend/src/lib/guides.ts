@@ -101,7 +101,7 @@ export const BEGINNER_GUIDES: BeginnerGuideArticle[] = [
     ],
     commonMistake:
       "단순히 골든크로스 교차 하루만 보고 서둘러 따라 사기보다는, 큰 선(60일·120일선)의 기울기가 아래로 꺾여 있지 않고 완만히 옆이나 위로 돌아섰는지 먼저 확인하는 것이 훨씬 안전합니다.",
-    relatedTechniqueIds: ["trend_sma_ema", "trend_golden_dead_cross", "trend_adx"],
+    relatedTechniqueIds: ["trend_sma_ema", "trend_ma_cross", "trend_adx_dmi"],
   },
   {
     slug: "support-resistance-volume-profile",
@@ -269,7 +269,7 @@ export const BEGINNER_GUIDES: BeginnerGuideArticle[] = [
     ],
     commonMistake:
       "MACD 막대 높이가 딱 하루 줄었다고 즉시 추세가 끝났다고 판단하지 마세요. 하루 이틀 숨을 고른 뒤 다시 막대가 길어지는 경우도 많으니 0선 기준 위치와 함께 보세요.",
-    relatedTechniqueIds: ["trend_macd", "mom_divergence", "trend_ppo_trix"],
+    relatedTechniqueIds: ["trend_macd", "mom_divergence", "mom_roc"],
   },
   {
     slug: "candlestick-patterns-volume",
@@ -311,7 +311,7 @@ export const BEGINNER_GUIDES: BeginnerGuideArticle[] = [
     ],
     commonMistake:
       "오늘 캔들 1개 모양이 예쁘다고 전체 흐름을 안 보고 바로 판단하는 실수가 흔합니다. 캔들 패턴은 최근 20일 평균선(노란선)과 바닥선 근처에서 거래량이 붙었을 때만 의미를 둡니다.",
-    relatedTechniqueIds: ["candle_hammer_shooting", "candle_engulfing", "candle_three_soldiers"],
+    relatedTechniqueIds: ["candle_hammer_shooting", "candle_engulfing", "candle_three_soldiers_crows"],
   },
   {
     slug: "timeframe-daily-weekly-monthly",
@@ -425,7 +425,7 @@ export const BEGINNER_GUIDES: BeginnerGuideArticle[] = [
     ],
     commonMistake:
       "어제 오늘 하루 이틀 오르내리는 작은 움직임에 일희일비하기보다, 최소 몇 주 간격으로 만들어진 뚜렷한 큰 봉우리와 큰 골짜기의 높이를 비교해 보는 연습이 훨씬 효과적입니다.",
-    relatedTechniqueIds: ["struct_dow", "struct_hh_hl", "struct_wyckoff"],
+    relatedTechniqueIds: ["struct_dow", "struct_support_resistance", "struct_wyckoff"],
   },
   ...GUIDES_EXTRA,
 ];

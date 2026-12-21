@@ -82,8 +82,49 @@ export default async function EncyclopediaDetailPage({
     (item) => item.category === entry.category && item.id !== entry.id
   ).slice(0, 4);
 
+  const pageUrl = `https://silvercowlab.com/encyclopedia/${encodeURIComponent(entry.id)}`;
+  const jsonLd = [
+    {
+      "@context": "https://schema.org",
+      "@type": "Article",
+      headline: `${entry.name} 원리 및 차트 해석법`,
+      description: `${entry.whatIsIt} ${entry.principle}`,
+      inLanguage: "ko-KR",
+      mainEntityOfPage: pageUrl,
+      datePublished: "2026-12-06",
+      dateModified: "2026-12-21",
+      author: {
+        "@type": "Organization",
+        name: "실버카우연구소 편집팀",
+        url: "https://silvercowlab.com/about",
+      },
+      publisher: {
+        "@type": "Organization",
+        name: "실버카우연구소",
+        url: "https://silvercowlab.com/",
+        logo: {
+          "@type": "ImageObject",
+          url: "https://silvercowlab.com/icon-192.png",
+        },
+      },
+    },
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      itemListElement: [
+        { "@type": "ListItem", position: 1, name: "홈", item: "https://silvercowlab.com/" },
+        { "@type": "ListItem", position: 2, name: "50종 기법 백과사전", item: "https://silvercowlab.com/encyclopedia" },
+        { "@type": "ListItem", position: 3, name: entry.name, item: pageUrl },
+      ],
+    },
+  ];
+
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <MobileTopNav activeKey="encyclopedia" />
       <article className="max-w-3xl mx-auto py-6 sm:py-10 px-4 space-y-6">
         <nav className="flex flex-wrap items-center justify-between gap-3 text-xs text-slate-600">
@@ -126,6 +167,9 @@ export default async function EncyclopediaDetailPage({
               <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
                 {entry.name}
               </h1>
+              <p className="text-[11px] text-slate-400">
+                작성: 실버카우연구소 편집팀 · 최종 검토: 2026-12-21 · 교육·통계 참고용
+              </p>
             </div>
           </div>
           <p className="text-sm text-slate-700 leading-relaxed bg-slate-50 border border-slate-200/80 rounded-xl p-4">

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import HomeClient from "@/components/HomeClient";
+import HomeEducationHub from "@/components/HomeEducationHub";
 import { loadStaticStockPageData } from "@/lib/staticStockLoader";
 
 export const metadata: Metadata = {
@@ -23,6 +24,7 @@ export default async function HomePage() {
       initialBacktest={initialBacktest}
       initialFundamentals={initialFundamentals}
       initialHighlights={initialHighlights}
+      educationHub={<HomeEducationHub highlights={initialHighlights} />}
     />
   );
 }

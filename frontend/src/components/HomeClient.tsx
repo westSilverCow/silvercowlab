@@ -72,6 +72,7 @@ interface HomeClientProps {
   initialBacktest?: BacktestReportResponse | null;
   initialFundamentals?: FundamentalsResponse | null;
   initialHighlights?: TodayHighlightsResponse | null;
+  educationHub?: React.ReactNode;
 }
 
 export default function HomeClient({
@@ -81,6 +82,7 @@ export default function HomeClient({
   initialBacktest = null,
   initialFundamentals = null,
   initialHighlights = null,
+  educationHub = null,
 }: HomeClientProps) {
   const [activeTab, setActiveTab] = useState<MainTab>("analyze");
   const [query, setQuery] = useState("");
@@ -1189,6 +1191,8 @@ export default function HomeClient({
           } 기준 50종 점수 & 과거 방향 일치율 계산 중`}
         />
       )}
+
+      {educationHub}
 
       <footer className="max-w-7xl mx-auto px-3 sm:px-4 py-6 sm:py-8 border-t border-slate-200 text-xs text-slate-500 space-y-3 bg-white/60">
         {highlights?.popular_stocks && highlights.popular_stocks.length > 0 && (
