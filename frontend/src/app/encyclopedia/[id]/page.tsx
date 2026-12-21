@@ -1,9 +1,44 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowLeft, ArrowRight, BookOpen, AlertTriangle, Lightbulb } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowRight,
+  BookOpen,
+  AlertTriangle,
+  Lightbulb,
+  Calculator,
+  Compass,
+  Layers,
+} from "lucide-react";
 import { TECHNIQUE_ENCYCLOPEDIA } from "@/lib/encyclopedia";
+import { ENCYCLOPEDIA_DETAILS } from "@/lib/encyclopediaDetails";
 import MobileTopNav from "@/components/MobileTopNav";
+
+const NAME_BY_ID = new Map(
+  TECHNIQUE_ENCYCLOPEDIA.map((item) => [item.id, item.name])
+);
+
+function formatComboNote(raw: string): {
+  cleanText: string;
+  mentionedIds: string[];
+} {
+  const mentionedIds: string[] = [];
+  const cleanText = raw.replace(/\(([a-z0-9_,\s]+)\)/g, (match, group: string) => {
+    const tokens = group
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (tokens.length > 0 && tokens.every((t) => NAME_BY_ID.has(t))) {
+      for (const t of tokens) {
+        if (!mentionedIds.includes(t)) mentionedIds.push(t);
+      }
+      return "";
+    }
+    return match;
+  });
+  return { cleanText: cleanText.replace(/\s{2,}/g, " ").trim(), mentionedIds };
+}
 
 export async function generateStaticParams() {
   return TECHNIQUE_ENCYCLOPEDIA.map((item) => ({ id: item.id }));
@@ -34,6 +69,9 @@ export default async function EncyclopediaDetailPage({
   if (idx === -1) notFound();
 
   const entry = TECHNIQUE_ENCYCLOPEDIA[idx];
+  const detail = ENCYCLOPEDIA_DETAILS[entry.id];
+  const combo = detail ? formatComboNote(detail.comboNote) : null;
+
   const prevEntry = idx > 0 ? TECHNIQUE_ENCYCLOPEDIA[idx - 1] : null;
   const nextEntry =
     idx < TECHNIQUE_ENCYCLOPEDIA.length - 1
@@ -99,20 +137,26 @@ export default async function EncyclopediaDetailPage({
           <div className="space-y-2">
             <h2 className="text-base sm:text-lg font-bold text-slate-900 flex items-center gap-2">
               <BookOpen className="w-4 h-4 text-amber-600" />
-              1. 핵심 원리와 탄생 배경
+              1. 핵심 원리와 배경
             </h2>
             <p>{entry.principle}</p>
+            {detail && (
+              <p className="text-xs sm:text-sm text-slate-600 bg-slate-50 border border-slate-200/80 rounded-xl p-3.5 leading-relaxed">
+                <strong className="text-slate-800">구성·산출 방식: </strong>
+                {detail.formulaOrStructure}
+              </p>
+            )}
           </div>
 
           <div className="space-y-2 pt-3 border-t border-slate-100">
             <h2 className="text-base sm:text-lg font-bold text-slate-900">
-              2. 백테스팅 확률 판독기에서의 점수(0~100점) 읽는 법
+              2. 점수(0~100점) 해석 기준
             </h2>
             <p>{entry.howToRead}</p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
               <div className="bg-rose-50/70 border border-rose-200 rounded-xl p-3.5 text-xs space-y-1">
                 <div className="font-bold text-rose-700">
-                  ▲ 긍정 신호 점수 (60~100점) 조건
+                  ▲ 긍정 신호 (60~100점)
                 </div>
                 <p className="text-slate-700 leading-relaxed">
                   {entry.bullishRule}
@@ -120,7 +164,7 @@ export default async function EncyclopediaDetailPage({
               </div>
               <div className="bg-sky-50/70 border border-sky-200 rounded-xl p-3.5 text-xs space-y-1">
                 <div className="font-bold text-sky-800">
-                  ▼ 주의 신호 점수 (0~44점) 조건
+                  ▼ 주의 신호 (0~44점)
                 </div>
                 <p className="text-slate-700 leading-relaxed">
                   {entry.bearishRule}
@@ -129,58 +173,97 @@ export default async function EncyclopediaDetailPage({
             </div>
           </div>
 
-          <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1.5">
-            <h2 className="text-sm font-bold text-amber-900 flex items-center gap-1.5">
-              <Lightbulb className="w-4 h-4 text-amber-600" />
-              3. 주린이 실전 참고 팁
-            </h2>
-            <p className="text-xs sm:text-sm text-amber-950 leading-relaxed">
-              {entry.beginnerTip}
-            </p>
-          </div>
-
-          <div className="bg-slate-50 border border-slate-200 rounded-xl p-4 space-y-2 text-xs text-slate-600">
-            <h2 className="text-sm font-bold text-slate-800 flex items-center gap-1.5">
-              <AlertTriangle className="w-4 h-4 text-amber-600" />
-              4. 통계 활용 시 꼭 기억할 한계점 (속임수 신호 주의)
-            </h2>
-            <p className="leading-relaxed">
-              차트 지표는 지나간 가격과 거래량을 공식에 넣어 계산한 결과입니다. 그래서 주가가 제자리에서 오르내리는 횡보장에서는 어제 긍정 신호였다가 오늘 바로 주의 신호로 바뀌는 &lsquo;속임수(휩소)&rsquo;가 자주 나옵니다. 또한 기업 실적, 금리, 뉴스에 따라 지표와 정반대로 움직일 수도 있습니다.
-            </p>
-          </div>
-
-          <div className="space-y-2 pt-3 border-t border-slate-100">
-            <h2 className="text-base font-bold text-slate-900">
-              5. 자주 묻는 질문 (FAQ)
-            </h2>
-            <div className="space-y-2 text-xs text-slate-700">
-              <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/70">
-                <div className="font-bold text-slate-900">
-                  Q. {entry.name} 점수가 80~90점대로 높으면 무조건 주가가 오르나요?
-                </div>
-                <p className="mt-1 leading-relaxed">
-                  아닙니다. 점수가 높다는 건 현재 차트 모양이 긍정 기준에 가깝다는 요약일 뿐, 내일 주가를 보장하지 않습니다. 과거 승률 성적표에서 이 기법이 해당 종목과 얼마나 자주 같았는지, 또 다른 지표들과 기업 실적도 함께 확인하세요.
+          {detail && (
+            <>
+              <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-4 space-y-1.5">
+                <h2 className="text-sm sm:text-base font-bold text-emerald-900 flex items-center gap-1.5">
+                  <Calculator className="w-4 h-4 text-emerald-700" />
+                  3. 숫자로 보는 예시 시뮬레이션
+                </h2>
+                <p className="text-xs sm:text-sm text-emerald-950 leading-relaxed">
+                  {detail.numericExample}
                 </p>
               </div>
-              <div className="bg-slate-50 rounded-xl p-3 border border-slate-200/70">
-                <div className="font-bold text-slate-900">
-                  Q. 실제 국내 종목 차트에서는 어떻게 확인하나요?
-                </div>
-                <p className="mt-1 leading-relaxed">
-                  <Link href="/" className="text-amber-700 font-semibold underline">
-                    50개 차트 알고리즘 백테스팅 확률 판독기 홈
-                  </Link>
-                  에서 원하는 종목을 검색한 뒤 &lsquo;1. 주가 캔들 차트&rsquo; 또는 &lsquo;4. 기법 Top 50 순위&rsquo; 카드를 눌러 펼쳐보면 캔들 차트 위에서 바로 시각적으로 확인할 수 있습니다.
+
+              <div className="space-y-2 pt-2">
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                  <Compass className="w-4 h-4 text-amber-600" />
+                  4. 잘 통하는 장세 vs 주의할 장세
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                  {detail.marketContext}
                 </p>
               </div>
-            </div>
-          </div>
+
+              <div className="space-y-2 pt-2">
+                <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-indigo-600" />
+                  5. 함께 보기 좋은 기법 조합
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-700 leading-relaxed">
+                  {combo?.cleanText}
+                </p>
+                {combo && combo.mentionedIds.length > 0 && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {combo.mentionedIds.map((tid) => (
+                      <Link
+                        key={tid}
+                        href={`/encyclopedia/${encodeURIComponent(tid)}`}
+                        className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 border border-indigo-200 hover:bg-indigo-100 transition"
+                      >
+                        {NAME_BY_ID.get(tid)}
+                        <ArrowRight className="w-3 h-3" />
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 space-y-1.5">
+                <h2 className="text-sm font-bold text-amber-900 flex items-center gap-1.5">
+                  <Lightbulb className="w-4 h-4 text-amber-600" />
+                  6. 실전 참고 팁
+                </h2>
+                <p className="text-xs sm:text-sm text-amber-950 leading-relaxed">
+                  {entry.beginnerTip}
+                </p>
+              </div>
+
+              <div className="bg-rose-50/60 border border-rose-200 rounded-xl p-4 space-y-1.5">
+                <h2 className="text-sm font-bold text-rose-900 flex items-center gap-1.5">
+                  <AlertTriangle className="w-4 h-4 text-rose-600" />
+                  7. 자주 하는 실수
+                </h2>
+                <p className="text-xs sm:text-sm text-rose-950 leading-relaxed">
+                  {detail.commonMistake}
+                </p>
+              </div>
+
+              <div className="space-y-2 pt-3 border-t border-slate-100">
+                <h2 className="text-base font-bold text-slate-900">
+                  8. {entry.name} 핵심 Q&amp;A
+                </h2>
+                <div className="bg-slate-50 rounded-xl p-4 border border-slate-200/80 space-y-1.5 text-xs sm:text-sm">
+                  <div className="font-bold text-slate-900">
+                    Q. {detail.faqQuestion}
+                  </div>
+                  <p className="text-slate-700 leading-relaxed">
+                    {detail.faqAnswer}
+                  </p>
+                </div>
+              </div>
+            </>
+          )}
+
+          <p className="text-[11px] text-slate-500 pt-2 border-t border-slate-100">
+            ※ 본 설명은 공개된 기술적 분석 이론과 과거 시세 데이터를 바탕으로 작성한 교육·통계 참고 자료이며, 특정 종목의 투자 권유나 수익 보장을 의미하지 않습니다.
+          </p>
         </section>
 
         {sameCategoryOthers.length > 0 && (
           <section className="bg-white border border-slate-200 rounded-2xl p-5 space-y-3 shadow-xs">
             <h2 className="text-sm font-bold text-slate-900">
-              같은 분야의 다른 차트 기법 읽어보기
+              같은 분야의 다른 차트 기법
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {sameCategoryOthers.map((other) => (

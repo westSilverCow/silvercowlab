@@ -1096,7 +1096,7 @@ export default function HomeClient({
                     href="/guides"
                     className="px-3 py-1.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 font-semibold hover:bg-amber-100 transition"
                   >
-                    입문자 10강 가이드 →
+                    입문·심화 20강 가이드 →
                   </Link>
                   <Link
                     href="/encyclopedia"
@@ -1201,6 +1201,7 @@ export default function HomeClient({
               <Link
                 key={item.code}
                 href={`/stock/${item.code}`}
+                rel="nofollow"
                 className="hover:text-amber-700 underline decoration-slate-300 underline-offset-2"
               >
                 {item.name}({item.code})

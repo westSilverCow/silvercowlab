@@ -1,3 +1,5 @@
+import { GUIDES_EXTRA } from "@/lib/guidesExtra";
+
 export interface BeginnerGuideArticle {
   slug: string;
   title: string;
@@ -425,4 +427,5 @@ export const BEGINNER_GUIDES: BeginnerGuideArticle[] = [
       "어제 오늘 하루 이틀 오르내리는 작은 움직임에 일희일비하기보다, 최소 몇 주 간격으로 만들어진 뚜렷한 큰 봉우리와 큰 골짜기의 높이를 비교해 보는 연습이 훨씬 효과적입니다.",
     relatedTechniqueIds: ["struct_dow", "struct_hh_hl", "struct_wyckoff"],
   },
+  ...GUIDES_EXTRA,
 ];

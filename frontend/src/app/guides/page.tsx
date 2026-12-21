@@ -5,9 +5,9 @@ import { BEGINNER_GUIDES } from "@/lib/guides";
 import MobileTopNav from "@/components/MobileTopNav";
 
 export const metadata: Metadata = {
-  title: "주식 차트 입문자 학습 가이드 10선",
+  title: "주식 차트 입문·심화 학습 가이드 20선",
   description:
-    "실버카우와 함께 배우는 이동평균선, 지지선·저항선, RSI, 볼린저 밴드, MACD, 백테스트 편향 방지 등 차트 기초 심층 학습 칼럼",
+    "실버카우와 함께 배우는 이동평균선, 이격도, 거래량 장대봉, 갭, 4대 재무지표, RSI, 볼린저 밴드, MACD, ATR 변동성, 백테스트 편향 방지 등 20편 심층 학습 칼럼",
   alternates: { canonical: "/guides" },
 };
 

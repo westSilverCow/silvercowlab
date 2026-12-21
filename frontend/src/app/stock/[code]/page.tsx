@@ -29,9 +29,10 @@ export async function generateMetadata({
 
   if (!stockName) {
     return {
-      title: `${code} 차트 분석 · 50종 기술지표 백테스트 | 실버카우 랩`,
+      title: `${code} 차트 분석 · 50종 기술지표 백테스트`,
       description: `${code} 종목의 50종 차트 기술적 지표 점수와 과거 방향 일치율 통계를 확인해보세요. 교육·통계 참고용 데이터입니다.`,
       alternates: { canonical: `/stock/${code}` },
+      robots: { index: false, follow: true },
     };
   }
 
@@ -39,6 +40,7 @@ export async function generateMetadata({
     title: `${stockName}(${code}) 차트 분석 · 50종 지표 백테스트`,
     description: `${market} ${stockName}(${code}) 일봉·주봉 차트, 50개 기술적 지표 종합 점수, 지지·저항선 및 과거 방향 일치율 통계를 무료로 조회합니다. (교육·통계 참고용)`,
     alternates: { canonical: `/stock/${code}` },
+    robots: { index: false, follow: true },
     openGraph: {
       title: `${stockName}(${code}) 차트 분석 · 50종 백테스팅 확률 판독기`,
       description: `${stockName}(${code})의 50종 차트 알고리즘 점수와 과거 통계 기반 방향 일치율을 확인하세요.`,
