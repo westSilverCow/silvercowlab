@@ -1204,8 +1204,9 @@ export default function HomeClient({
             {highlights.popular_stocks.slice(0, 8).map((item) => (
               <Link
                 key={item.code}
-                href={`/stock/${item.code}`}
+                href={`/?code=${item.code}`}
                 rel="nofollow"
+                onClick={() => handleJumpToStock(item.code, undefined, item.name)}
                 className="hover:text-amber-700 underline decoration-slate-300 underline-offset-2"
               >
                 {item.name}({item.code})

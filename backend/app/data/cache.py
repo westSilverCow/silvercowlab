@@ -2,6 +2,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 import json
 from pathlib import Path
+import shutil
 import sqlite3
 import threading
 import time
@@ -158,6 +159,84 @@ def checkpoint_db() -> None:
         _remove_corrupted_db_files()
 
 
+def prune_and_compact_db(
+    max_analysis_age_sec: int = 7 * 86400,
+    vacuum_min_mb: float = 250.0,
+    force_vacuum: bool = False,
+) -> dict[str, Any]:
+    """Deduplicate ohlcv_cache to 1 row/ticker, prune stale analysis cache, and optionally VACUUM."""
+    init_db()
+    db_path = Path(DB_PATH)
+    size_before_bytes = db_path.stat().st_size if db_path.exists() else 0
+    size_before_mb = size_before_bytes / (1024 * 1024)
+    ohlcv_deleted = 0
+    analysis_deleted = 0
+    vacuumed = False
+
+    try:
+        with sqlite3.connect(db_path, timeout=60.0) as conn:
+            conn.execute("PRAGMA busy_timeout=60000;")
+            cur = conn.execute(
+                """
+                DELETE FROM ohlcv_cache
+                WHERE rowid NOT IN (
+                    SELECT r FROM (
+                        SELECT
+                            rowid AS r,
+                            ROW_NUMBER() OVER (
+                                PARTITION BY ticker
+                                ORDER BY updated_at DESC, start_date ASC, rowid DESC
+                            ) AS rn
+                        FROM ohlcv_cache
+                    )
+                    WHERE rn = 1
+                )
+                """
+            )
+            ohlcv_deleted = max(0, int(cur.rowcount or 0))
+
+            cutoff = time.time() - max_analysis_age_sec
+            cur2 = conn.execute(
+                "DELETE FROM analysis_result_cache WHERE updated_at < ?",
+                (cutoff,),
+            )
+            analysis_deleted = max(0, int(cur2.rowcount or 0))
+            conn.commit()
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+
+            should_vacuum = (
+                force_vacuum
+                or ohlcv_deleted > 0
+                or analysis_deleted > 0
+                or size_before_mb >= vacuum_min_mb
+            )
+            if should_vacuum and db_path.exists():
+                cur_size = db_path.stat().st_size
+                free_bytes = shutil.disk_usage(db_path.parent).free
+                # SQLite VACUUM temporarily needs ~1x DB size for the rebuilt copy.
+                if free_bytes > int(cur_size * 1.35) + 512 * 1024 * 1024:
+                    conn.execute("VACUUM;")
+                    conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+                    vacuumed = True
+                else:
+                    print(
+                        f"[WARN] Skipping VACUUM due to low disk space "
+                        f"(free={free_bytes / (1024 * 1024):.0f}MB, db={cur_size / (1024 * 1024):.0f}MB)",
+                        flush=True,
+                    )
+    except (sqlite3.DatabaseError, OSError) as exc:
+        print(f"[WARN] prune_and_compact_db encountered an error: {exc}", flush=True)
+
+    size_after_bytes = db_path.stat().st_size if db_path.exists() else 0
+    return {
+        "ohlcv_deleted": ohlcv_deleted,
+        "analysis_deleted": analysis_deleted,
+        "vacuumed": vacuumed,
+        "size_before_mb": size_before_mb,
+        "size_after_mb": size_after_bytes / (1024 * 1024),
+    }
+
+
 @contextmanager
 def get_conn():
     init_db()
@@ -252,7 +331,18 @@ def get_cached_ohlcv(
 def set_cached_ohlcv(
     ticker: str, start_date: str, records: list[dict[str, Any]]
 ) -> None:
+    """Store at most one OHLCV history row per ticker to prevent daily start_date row bloat."""
+    effective_start = start_date
+    if records:
+        first_bar = str(records[0].get("time") or "")
+        if len(first_bar) == 10 and first_bar < effective_start:
+            effective_start = first_bar
+    payload = json.dumps(records, separators=(",", ":"))
     with get_conn() as conn:
+        conn.execute(
+            "DELETE FROM ohlcv_cache WHERE ticker = ? AND start_date != ?",
+            (ticker, effective_start),
+        )
         conn.execute(
             """
             INSERT INTO ohlcv_cache (ticker, start_date, updated_at, payload)
@@ -261,7 +351,7 @@ def set_cached_ohlcv(
                 updated_at = excluded.updated_at,
                 payload = excluded.payload
             """,
-            (ticker, start_date, time.time(), json.dumps(records)),
+            (ticker, effective_start, time.time(), payload),
         )
         conn.commit()
 

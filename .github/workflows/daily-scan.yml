@@ -28,6 +28,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Free runner disk space
+        run: |
+          echo "=== Disk BEFORE cleanup ==="
+          df -h
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL /usr/share/swift /usr/local/share/boost || true
+          sudo docker system prune -af --volumes || true
+          echo "=== Disk AFTER cleanup ==="
+          df -h
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
@@ -48,6 +57,20 @@ jobs:
           restore-keys: |
             stock-cache-
 
+      - name: Inspect cache size & reset if oversized
+        run: |
+          ls -lh backend/storage || true
+          DB_FILE="backend/storage/stock_cache.db"
+          if [ -f "$DB_FILE" ]; then
+            SIZE_MB=$(du -m "$DB_FILE" | cut -f1)
+            echo "[CACHE] Restored stock_cache.db size: ${SIZE_MB} MB"
+            if [ "$SIZE_MB" -gt 4000 ]; then
+              echo "[WARN] stock_cache.db exceeds 4000 MB; deleting bloated cache to prevent ENOSPC."
+              rm -f backend/storage/stock_cache.db backend/storage/stock_cache.db-wal backend/storage/stock_cache.db-shm
+            fi
+          fi
+          df -h
+
       - name: Run full post-close scans & export compact static JSON bundles
         env:
           PYTHONPATH: ${{ github.workspace }}/backend
@@ -62,13 +85,6 @@ jobs:
             --max-workers 8
           echo "[TIMING] Python scan & static export took $(( $(date +%s) - T0 ))s"
 
-      - name: Save exported full-market stocks JSON cache
-        uses: actions/cache/save@v4
-        if: always()
-        with:
-          path: frontend/public/data/stocks
-          key: exported-stocks-${{ github.run_id }}
-
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -80,11 +96,17 @@ jobs:
         working-directory: frontend
         env:
           NEXT_PUBLIC_STATIC_MODE: "true"
+          NEXT_TELEMETRY_DISABLED: "1"
           NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY: ${{ secrets.NEXT_PUBLIC_WEB3FORMS_ACCESS_KEY }}
         run: |
           T0=$(date +%s)
+          du -sh public/data/stocks 2>/dev/null || true
+          df -h
           npm ci
           npm run build
+          du -sh .next out 2>/dev/null || true
+          rm -rf .next
+          df -h
           echo "[TIMING] Frontend npm ci + next build took $(( $(date +%s) - T0 ))s"
 
       - name: Deploy full static site (2,700+ stocks) to Cloudflare Workers

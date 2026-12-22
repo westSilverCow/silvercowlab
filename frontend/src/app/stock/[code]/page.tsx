@@ -7,7 +7,7 @@ import {
 } from "@/lib/staticStockLoader";
 
 export async function generateStaticParams() {
-  const codes = await getTopSeoStockCodes(300);
+  const codes = await getTopSeoStockCodes(10);
   if (codes.length === 0) {
     return [{ code: "005930" }];
   }

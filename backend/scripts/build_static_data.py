@@ -36,6 +36,7 @@ from app.data.cache import (
     get_market_cache_for_exchange,
     get_market_scan_cache,
     init_db,
+    prune_and_compact_db,
 )
 from app.data.fetcher import fetch_daily_ohlcv, fetch_market_index, get_krx_listing
 from app.data.fundamentals import fetch_company_fundamentals
@@ -188,6 +189,19 @@ def build_static_bundle(
 ) -> None:
     t0 = time.time()
     init_db()
+    prune_stats = prune_and_compact_db()
+    if (
+        prune_stats["ohlcv_deleted"]
+        or prune_stats["analysis_deleted"]
+        or prune_stats["vacuumed"]
+    ):
+        print(
+            f"[CACHE] Pruned ohlcv={prune_stats['ohlcv_deleted']}, "
+            f"analysis={prune_stats['analysis_deleted']}, "
+            f"vacuumed={prune_stats['vacuumed']} "
+            f"({prune_stats['size_before_mb']:.1f}MB -> {prune_stats['size_after_mb']:.1f}MB)",
+            flush=True,
+        )
 
     rep_cache = get_market_scan_cache()
     kospi_cache = get_market_cache_for_exchange("KOSPI")

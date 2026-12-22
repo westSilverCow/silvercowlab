@@ -3,7 +3,13 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 
 from app.analysis.scheduler import _compute_next_batch_run
-from app.data.cache import get_visitor_stats, record_visit_and_get_stats
+from app.data.cache import (
+    get_conn,
+    get_visitor_stats,
+    prune_and_compact_db,
+    record_visit_and_get_stats,
+    set_cached_ohlcv,
+)
 from app.data.fetcher import _merge_incremental_records, resample_ohlcv
 from app.main import health_check
 
@@ -97,3 +103,66 @@ def test_visitor_counter_unique_and_pageview(tmp_path, monkeypatch):
     assert st2["today_visitors"] == st1["today_visitors"]
     assert st2["today_pageviews"] == st1["today_pageviews"] + 1
     assert len(get_visitor_stats()["recent_7_days"]) == 7
+
+
+def test_ohlcv_cache_deduplicates_and_prunes(tmp_path, monkeypatch):
+    import sqlite3
+    import time
+
+    db_file = tmp_path / "test_ohlcv.db"
+    monkeypatch.setattr("app.data.cache.DB_PATH", db_file)
+    monkeypatch.setattr("app.data.cache._DB_INITIALIZED", False)
+
+    rec_10y = [
+        {"time": "2016-12-20", "open": 100.0, "high": 101.0, "low": 99.0, "close": 100.5, "volume": 1000.0},
+        {"time": "2026-12-22", "open": 110.0, "high": 112.0, "low": 109.0, "close": 111.0, "volume": 2000.0},
+    ]
+    set_cached_ohlcv("005930", "2016-12-20", rec_10y)
+    # Next day shift replaces old row instead of accumulating a second row
+    set_cached_ohlcv("005930", "2016-12-21", rec_10y)
+    # Shorter caller start_date with full merged records still keeps earliest bar date & 1 row
+    set_cached_ohlcv("005930", "2024-12-22", rec_10y)
+
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT ticker, start_date FROM ohlcv_cache WHERE ticker = ?",
+            ("005930",),
+        ).fetchall()
+    assert rows == [("005930", "2016-12-20")]
+
+    # Simulate legacy bloated duplicate rows + stale analysis cache row
+    now = time.time()
+    with sqlite3.connect(db_file) as conn:
+        conn.execute(
+            "INSERT INTO ohlcv_cache (ticker, start_date, updated_at, payload) VALUES (?, ?, ?, ?)",
+            ("005930", "2016-12-10", now - 86400, "[]"),
+        )
+        conn.execute(
+            "INSERT INTO ohlcv_cache (ticker, start_date, updated_at, payload) VALUES (?, ?, ?, ?)",
+            ("005930", "2016-12-11", now + 10, "[]"),
+        )
+        conn.execute(
+            "INSERT INTO analysis_result_cache (cache_key, latest_bar_date, updated_at, payload) VALUES (?, ?, ?, ?)",
+            ("stale_key", "2026-01-01", now - 30 * 86400, "{}"),
+        )
+        conn.execute(
+            "INSERT INTO analysis_result_cache (cache_key, latest_bar_date, updated_at, payload) VALUES (?, ?, ?, ?)",
+            ("fresh_key", "2026-12-22", now, "{}"),
+        )
+        conn.commit()
+
+    stats = prune_and_compact_db()
+    assert stats["ohlcv_deleted"] == 2
+    assert stats["analysis_deleted"] == 1
+
+    with get_conn() as conn:
+        remaining = conn.execute(
+            "SELECT start_date FROM ohlcv_cache WHERE ticker = ?",
+            ("005930",),
+        ).fetchall()
+        analysis_keys = [
+            r[0]
+            for r in conn.execute("SELECT cache_key FROM analysis_result_cache").fetchall()
+        ]
+    assert remaining == [("2016-12-11",)]
+    assert analysis_keys == ["fresh_key"]
