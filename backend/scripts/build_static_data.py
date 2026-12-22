@@ -149,6 +149,10 @@ def _export_one_stock(
                 fund_dict = fetch_company_fundamentals(stock).model_dump()
             except Exception:
                 fund_dict = None
+        if fund_dict is None:
+            fund_dict = get_cached_fundamentals(
+                stock.code, ttl_sec=fund_cache_ttl_sec, allow_stale=True
+            )
         bundle = {
             "c": compact_candles,
             "a": analyze_dict,
@@ -344,7 +348,7 @@ def build_static_bundle(
             priority_codes.append(s.code)
 
     detail_targets = [by_code[c] for c in priority_codes if c in by_code]
-    fund_ttl_sec = 14 * 86400
+    fund_ttl_sec = 90 * 86400
     scrape_allowed_codes: set[str] = set()
     if fund_daily_limit == 0:
         scrape_allowed_codes = {s.code for s in detail_targets}

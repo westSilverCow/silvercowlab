@@ -568,7 +568,7 @@ def save_contact_message(
 
 
 def get_cached_fundamentals(
-    ticker: str, ttl_sec: int
+    ticker: str, ttl_sec: int, allow_stale: bool = False
 ) -> Optional[dict[str, Any]]:
     with get_conn() as conn:
         row = conn.execute(
@@ -578,7 +578,7 @@ def get_cached_fundamentals(
         if not row:
             return None
         updated_at, payload = row
-        if time.time() - updated_at > ttl_sec:
+        if not allow_stale and time.time() - updated_at > ttl_sec:
             return None
         return json.loads(payload)
 
