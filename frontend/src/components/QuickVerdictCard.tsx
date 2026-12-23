@@ -303,7 +303,7 @@ export default function QuickVerdictCard({
             </div>
           ) : (
             <div className="text-[11px] text-slate-600 py-1.5">
-              상단 50종 알고리즘별 1~50위 백테스팅 요약은 상세 시가총액 상위 종목에서 확인하실 수 있습니다.
+              거래일 데이터가 부족(신규 상장 등 40거래일 미만)하거나 배치 집계 대기 중인 종목은 상세 기법 순위가 아직 제공되지 않습니다.
             </div>
           )}
         </div>

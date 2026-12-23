@@ -829,7 +829,7 @@ export default function HomeClient({
                       </div>
                     ) : (
                       <div className="p-5 text-center text-xs text-slate-500 bg-slate-50 rounded-xl border border-slate-200">
-                        이 종목은 요약 백테스팅 성적표만 제공되는 종목입니다. 상세 캔들 차트는 Top 100 및 시가총액 상위 종목에서 확인하실 수 있습니다.
+                        신규 상장 등으로 거래일 데이터가 부족(40거래일 미만)하거나 배치 집계 대기 중인 종목입니다. 데이터가 쌓이면 일일 장 마감 배치 후 상세 캔들 차트와 50종 분석이 자동으로 표시됩니다.
                       </div>
                     )}
                   </div>

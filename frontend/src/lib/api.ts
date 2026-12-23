@@ -661,10 +661,10 @@ async function fetchStaticStockBundle(code: string): Promise<StaticStockBundle> 
       style_scores: { overall: score, scalp: score, swing: score, long: score },
       style_reasons: {
         overall:
-          "이 종목은 요약 지수·과거 방향 일치율 데이터를 제공하는 대상입니다. 상세 10년 차트·50종 카드 데이터는 시가총액 상위 종목 위주로 매일 제공됩니다.",
+          "신규 상장 등으로 거래일 데이터가 부족(40거래일 미만)하거나 장 마감 배치 집계 대기 중인 종목입니다. 데이터가 쌓이면 상세 10년 차트·50종 카드 분석이 자동으로 열립니다.",
       },
       regime_tag: score >= 60 ? "긍정 우세 (요약)" : score < 45 ? "약세 주의 (요약)" : "중립 구간 (요약)",
-      easy_headline: `${found.name}의 요약 차트 점수는 ${score.toFixed(1)}점이며, ${found.best_tech_name ? `대표 기법(${found.best_tech_name}) 과거 일치율은 ${hitRate.toFixed(1)}%입니다.` : "장 마감 배치를 통해 순위가 집계됩니다."}`,
+      easy_headline: `${found.name}의 요약 차트 점수는 ${score.toFixed(1)}점이며, ${found.best_tech_name ? `대표 기법(${found.best_tech_name}) 과거 일치율은 ${hitRate.toFixed(1)}%입니다.` : "거래일 데이터(40일 이상)가 쌓인 뒤 장 마감 배치에서 집계됩니다."}`,
       bullish_factors: [],
       risk_factors: [],
       what_if_scenarios: [],
@@ -680,7 +680,7 @@ async function fetchStaticStockBundle(code: string): Promise<StaticStockBundle> 
       style: "overall",
       current_score: score,
       score_trend_summary:
-        "이 종목은 요약 성적표만 제공되는 종목입니다. 상세 10년 차트·50종 1~50위 분석은 상단 인기 종목을 확인해 주세요.",
+        "신규 상장 등으로 거래일 데이터가 부족(40거래일 미만)하거나 배치 집계 대기 중인 종목입니다. 데이터가 쌓이면 10년 차트·50종 1~50위 분석이 자동으로 제공됩니다.",
       recent_checkpoints: {},
       checkpoint_details: [],
       score_history: [],
@@ -689,7 +689,7 @@ async function fetchStaticStockBundle(code: string): Promise<StaticStockBundle> 
       current_bucket_insight:
         found.best_tech_name && totalJudged > 0
           ? `${found.best_tech_name} 기준 최근 2년 ${totalJudged}회 중 ${hitCount}회 방향 일치 (${hitRate.toFixed(1)}%)`
-          : "과거 백테스팅 요약 데이터를 준비 중입니다.",
+          : "거래일 데이터가 부족(40거래일 미만)하거나 배치 집계 대기 중이라 과거 백테스팅 통계를 아직 계산할 수 없습니다.",
       market_baseline_buckets: [],
       market_baseline_universe_size: 0,
       accuracy_summary:
