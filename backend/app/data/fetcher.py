@@ -32,8 +32,9 @@ def get_krx_listing(force_refresh: bool = False) -> List[StockInfo]:
             return [StockInfo(**item) for item in cached]
 
     df = fdr.StockListing("KRX")
-    # Keep KOSPI & KOSDAQ common/preferred listings; sort by Marcap
-    df = df[df["Market"].isin(["KOSPI", "KOSDAQ"])].copy()
+    # Keep KOSPI & KOSDAQ (including KOSDAQ GLOBAL) listings; normalize market label and sort by Marcap
+    df = df[df["Market"].isin(["KOSPI", "KOSDAQ", "KOSDAQ GLOBAL"])].copy()
+    df["Market"] = df["Market"].replace({"KOSDAQ GLOBAL": "KOSDAQ"})
     df["Marcap"] = pd.to_numeric(df["Marcap"], errors="coerce").fillna(0)
     df = df.sort_values(by="Marcap", ascending=False)
 
